@@ -108,6 +108,10 @@ if (process.env.MANTER_ACORDADO === '1' && urlPublica) {
   log.info(`Mantendo acordado via ${urlPublica}/saude.`);
 }
 
+// O Supabase grátis pausa o projeto após 7 dias sem consultas de verdade (SELECT 1
+// e conexão aberta podem não contar); uma leitura de tabela por hora evita isso.
+setInterval(() => banco.ler('catalogo').catch(() => {}), 60 * 60_000);
+
 async function encerrar() {
   if (encerrando) return;
   encerrando = true;
