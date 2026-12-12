@@ -19,16 +19,25 @@ CREATE TABLE IF NOT EXISTS relatorios (
   enviado_em timestamptz NOT NULL DEFAULT now(),
   texto text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS travas (nome text PRIMARY KEY, dono text NOT NULL, ate timestamptz NOT NULL);
 -- Sem políticas: só o dono das tabelas (o próprio sistema) lê e grava. Fecha o acesso
 -- por APIs automáticas do provedor (ex.: a Data API do Supabase).
 ALTER TABLE pedidos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE configuracoes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE whatsapp_sessao ENABLE ROW LEVEL SECURITY;
 ALTER TABLE relatorios ENABLE ROW LEVEL SECURITY;
+ALTER TABLE travas ENABLE ROW LEVEL SECURITY;
 `;
 
-// Número fixo da trava que garante uma única conexão com o WhatsApp.
-const TRAVA_WHATSAPP = 7311001;
+// Reserva que garante uma única cópia do sistema com o WhatsApp. Ela é renovada de
+// tempos em tempos (e não por uma conexão aberta o tempo todo) para o banco poder
+// dormir entre uma consulta e outra, como no plano grátis do Neon.
+const TRAVA_WHATSAPP = 'whatsapp';
+const TRAVA_DURACAO = 45 * 60_000;
+const TRAVA_RENOVAR = 30 * 60_000;
+// O que muda pouco fica em memória; relido no máximo a cada 6 h, para o caso de
+// outra cópia (num deploy) ter mudado algo.
+const MEMORIA_VALIDADE = 6 * 3_600_000;
 
 const montar = (linha) => ({
   ...linha.dados,
@@ -126,6 +135,14 @@ export async function criarBancoPostgres(url, { log = console } = {}) {
   // Sem este ouvinte, uma conexão ociosa derrubada pelo banco encerraria o processo.
   pool.on('error', (erro) => log.error?.('Banco (conexão ociosa):', erro.message));
 
+  const memoria = new Map();
+  const lembrar = (chave, valor) => memoria.set(chave, { valor, em: Date.now() });
+  const lembrado = (chave) => {
+    const item = memoria.get(chave);
+    return item && Date.now() - item.em < MEMORIA_VALIDADE ? item : null;
+  };
+  const copia = (v) => (v == null ? v : structuredClone(v));
+
   return {
     tipo: 'postgres',
     async iniciar() {
@@ -179,43 +196,63 @@ export async function criarBancoPostgres(url, { log = console } = {}) {
       await pool.end().catch(() => {});
     },
 
-    // A trava some sozinha se o processo morrer ou a conexão cair.
-    criarTrava() {
-      let cliente = null;
-      let pulso = null;
+    // A reserva vence sozinha se o processo morrer sem devolvê-la.
+    criarTrava({ duracao = TRAVA_DURACAO, renovar = TRAVA_RENOVAR } = {}) {
+      const dono = randomUUID();
+      let ativa = false;
+      let validaAte = 0;
+      let timer = null;
       let aoPerder = () => {};
-      const soltar = (c) => {
-        if (cliente !== c) return;
-        cliente = null;
-        clearInterval(pulso);
-        c.end().catch(() => {});
+      const reservar = async () => {
+        const { rowCount } = await pool.query(
+          `INSERT INTO travas (nome, dono, ate) VALUES ($1, $2, now() + make_interval(secs => $3))
+           ON CONFLICT (nome) DO UPDATE SET dono = EXCLUDED.dono, ate = EXCLUDED.ate
+           WHERE travas.dono = EXCLUDED.dono OR travas.ate < now()`,
+          [TRAVA_WHATSAPP, dono, duracao / 1000],
+        );
+        return rowCount === 1;
+      };
+      const perder = () => {
+        if (!ativa) return;
+        ativa = false;
+        clearTimeout(timer);
         aoPerder();
+      };
+      const agendar = (espera) => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const inicio = Date.now();
+          try {
+            if (!(await reservar())) return perder(); // outra cópia ficou com ela
+            validaAte = inicio + duracao;
+            agendar(renovar);
+          } catch (erro) {
+            log.error?.('Renovação da trava do WhatsApp:', erro.message);
+            // Falha de rede: tenta de novo em 1 min enquanto a reserva ainda vale.
+            if (Date.now() > validaAte - 2 * 60_000) return perder();
+            agendar(60_000);
+          }
+        }, espera);
+        timer.unref?.();
       };
       return {
         async tentar() {
-          if (cliente) return true;
-          const c = new pg.Client({ connectionString: url, ssl, keepAlive: true });
-          c.on('error', () => soltar(c));
-          await c.connect();
-          const { rows } = await c.query('SELECT pg_try_advisory_lock($1) AS ok', [TRAVA_WHATSAPP]);
-          if (!rows[0].ok) {
-            await c.end().catch(() => {});
-            return false;
-          }
-          cliente = c;
-          c.on('end', () => soltar(c));
-          pulso = setInterval(() => c.query('SELECT 1').catch(() => soltar(c)), 60_000);
+          if (ativa) return true;
+          const inicio = Date.now();
+          if (!(await reservar())) return false;
+          ativa = true;
+          validaAte = inicio + duracao;
+          agendar(renovar);
           return true;
         },
         aoPerder(fn) {
           aoPerder = fn;
         },
         async liberar() {
-          const c = cliente;
-          if (!c) return;
-          cliente = null;
-          clearInterval(pulso);
-          await c.end().catch(() => {});
+          if (!ativa) return;
+          ativa = false;
+          clearTimeout(timer);
+          await pool.query('DELETE FROM travas WHERE nome = $1 AND dono = $2', [TRAVA_WHATSAPP, dono]).catch(() => {});
         },
       };
     },
@@ -229,6 +266,7 @@ export async function criarBancoPostgres(url, { log = console } = {}) {
              RETURNING *`,
             [randomUUID(), dia, agora, dados],
           );
+          if (dados.pix) memoria.delete('pix-aguardando-vazio');
           return montar(rows[0]);
         } catch (erro) {
           if (erro.code !== '23505') throw erro; // número repetido por pedidos simultâneos
@@ -269,21 +307,28 @@ export async function criarBancoPostgres(url, { log = console } = {}) {
       return rows[0] ? montar(rows[0]) : null;
     },
     async listarPixAguardando(desde) {
+      if (lembrado('pix-aguardando-vazio')) return [];
       const { rows } = await pool.query(
         "SELECT * FROM pedidos WHERE dados->'pix'->>'situacao' = 'aguardando' AND criado_em >= $1 ORDER BY criado_em",
         [desde],
       );
+      if (!rows.length) lembrar('pix-aguardando-vazio', true);
       return rows.map(montar);
     },
     async ler(chave) {
+      const item = lembrado(`config:${chave}`);
+      if (item) return copia(item.valor);
       const { rows } = await pool.query('SELECT valor FROM configuracoes WHERE chave = $1', [chave]);
-      return rows[0]?.valor ?? null;
+      const valor = rows[0]?.valor ?? null;
+      lembrar(`config:${chave}`, valor);
+      return copia(valor);
     },
     async gravar(chave, valor) {
       await pool.query(
         'INSERT INTO configuracoes (chave, valor) VALUES ($1, $2) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor',
         [chave, JSON.stringify(valor)],
       );
+      lembrar(`config:${chave}`, copia(valor));
     },
     async lerSessao(chave) {
       const { rows } = await pool.query('SELECT valor FROM whatsapp_sessao WHERE chave = $1', [chave]);
@@ -302,14 +347,19 @@ export async function criarBancoPostgres(url, { log = console } = {}) {
       await pool.query('DELETE FROM whatsapp_sessao');
     },
     async relatorioEnviado(dia) {
+      const item = lembrado(`relatorio:${dia}`);
+      if (item) return copia(item.valor);
       const { rows } = await pool.query('SELECT dia, texto, enviado_em FROM relatorios WHERE dia = $1', [dia]);
-      return rows[0] ? { dia: rows[0].dia, texto: rows[0].texto, enviadoEm: rows[0].enviado_em.toISOString() } : null;
+      const valor = rows[0] ? { dia: rows[0].dia, texto: rows[0].texto, enviadoEm: rows[0].enviado_em.toISOString() } : null;
+      lembrar(`relatorio:${dia}`, valor);
+      return copia(valor);
     },
     async registrarRelatorio(dia, texto) {
       const { rowCount } = await pool.query(
         'INSERT INTO relatorios (dia, texto) VALUES ($1, $2) ON CONFLICT (dia) DO NOTHING',
         [dia, texto],
       );
+      memoria.delete(`relatorio:${dia}`);
       return rowCount === 1;
     },
   };
