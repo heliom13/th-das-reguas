@@ -3,4 +3,4 @@ Allow: /
 Disallow: /painel
 Disallow: /api/
 
-Sitemap: https://th-das-reguas-pedidos.onrender.com/sitemap.xml
+Sitemap: https://th-das-reguas-9eyy.onrender.com/sitemap.xml
