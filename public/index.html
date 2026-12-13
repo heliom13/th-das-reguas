@@ -448,6 +448,7 @@ footer ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
             </div>
           </fieldset>
           <label class="field" id="campo-email" hidden><span class="step-label">Seu e-mail (para o comprovante do Pix)</span><input name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com"></label>
+          <label class="field" id="campo-cpf" hidden><span class="step-label">Seu CPF (exigido pelo banco para gerar o Pix)</span><input name="cpf" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="000.000.000-00"></label>
           <label class="field" id="campo-troco" hidden><span class="step-label">Troco para quanto? (opcional)</span><input name="troco" inputmode="decimal" placeholder="Ex.: 200"></label>
 
           <input name="site" class="isca" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -618,7 +619,7 @@ function desenharProdutos(){
 }
 fetch("/api/catalogo").then(r => r.ok ? r.json() : null).then(c => {
   if (!c) return;
-  loja.produtos = c.produtos; loja.taxa = c.taxaEntrega; loja.max = c.maxQuantidade; loja.pixOnline = !!c.pixOnline;
+  loja.produtos = c.produtos; loja.taxa = c.taxaEntrega; loja.max = c.maxQuantidade; loja.pixOnline = !!c.pixOnline; loja.pixCampo = c.pixCampo || "email";
   renderBuy();
   document.getElementById("taxa-txt").textContent = loja.taxa ? "+ " + brl(loja.taxa) : "Grátis";
   const fechada = !loja.produtos.length;
@@ -636,7 +637,8 @@ function renderBuy(){
   document.getElementById("campo-endereco").hidden = !entrega;
   document.getElementById("campo-troco").hidden = valor("pagamento") !== "dinheiro";
   const pixNoSite = loja.pixOnline && valor("pagamento") === "pix";
-  document.getElementById("campo-email").hidden = !pixNoSite;
+  document.getElementById("campo-email").hidden = !(pixNoSite && loja.pixCampo === "email");
+  document.getElementById("campo-cpf").hidden = !(pixNoSite && loja.pixCampo === "cpf");
   document.getElementById("buy-nota").textContent = pixNoSite
     ? "Depois de fazer o pedido, aparece o QR Code do Pix para pagar na hora. A confirmação vem pelo WhatsApp."
     : "O pagamento é feito na retirada ou na entrega. A confirmação vem pelo WhatsApp.";
@@ -652,10 +654,11 @@ buy.addEventListener("submit", async e => {
     nome: campo("nome").value, telefone: campo("telefone").value, produto: produto.id,
     quantidade: qty, pagamento: valor("pagamento"), retirada: valor("retirada"),
     endereco: campo("endereco").value, troco: campo("troco").value, site: campo("site").value,
-    email: campo("email").value
+    email: campo("email").value, cpf: campo("cpf").value
   };
   const pixNoSite = loja.pixOnline && dados.pagamento === "pix";
-  if (pixNoSite && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(dados.email.trim())) { erroBuy("Informe um e-mail válido para receber o Pix."); return campo("email").focus(); }
+  if (pixNoSite && loja.pixCampo === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(dados.email.trim())) { erroBuy("Informe um e-mail válido para receber o Pix."); return campo("email").focus(); }
+  if (pixNoSite && loja.pixCampo === "cpf" && ![11,14].includes(dados.cpf.replace(/\D/g,"").length)) { erroBuy("Informe seu CPF para gerar o Pix."); return campo("cpf").focus(); }
   if (dados.nome.trim().length < 2) { erroBuy("Informe seu nome."); return campo("nome").focus(); }
   if (dados.telefone.replace(/\D/g,"").length < 10) { erroBuy("Informe seu WhatsApp com DDD."); return campo("telefone").focus(); }
   if (dados.retirada === "entrega" && dados.endereco.trim().length < 5) { erroBuy("Informe o endereço de entrega."); return campo("endereco").focus(); }

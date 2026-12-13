@@ -57,7 +57,9 @@ export function criarMercadoPago({ token, segredoWebhook, urlNotificacao, fetchI
   });
 
   return {
+    nome: 'Mercado Pago',
     habilitado: Boolean(token),
+    exige: 'email',
     webhookAssinado: Boolean(segredoWebhook),
 
     // `referencia` liga o pagamento ao pedido e é a chave de idempotência

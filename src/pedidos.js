@@ -36,10 +36,29 @@ export function horaLocal(data = new Date()) {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(data);
 }
 
-const EMAIL = /^[^s@]+@[^s@]+.[^s@]{2,}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-// pixOnline: com o Mercado Pago ligado, o Pix é pago na hora pelo site e exige e-mail.
-export function validarPedido(dados, catalogo = CATALOGO_PADRAO, { pixOnline = false } = {}) {
+// CPF ou CNPJ com os dígitos verificadores conferidos (o Asaas recusa documento inválido).
+export function documentoValido(doc) {
+  const d = String(doc ?? '').replace(/\D/g, '');
+  if (!(d.length === 11 || d.length === 14) || /^(\d)\1+$/.test(d)) return false;
+  const digito = (base, pesos) => {
+    const soma = pesos.reduce((t, p, i) => t + Number(base[i]) * p, 0) % 11;
+    return soma < 2 ? 0 : 11 - soma;
+  };
+  if (d.length === 11) {
+    const p1 = [10, 9, 8, 7, 6, 5, 4, 3, 2];
+    const p2 = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
+    return digito(d, p1) === Number(d[9]) && digito(d, p2) === Number(d[10]);
+  }
+  const p1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const p2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  return digito(d, p1) === Number(d[12]) && digito(d, p2) === Number(d[13]);
+}
+
+// pixOnline: com o Pix pelo site ligado, o pagamento é feito na hora e exige um dado do
+// pagador: e-mail (Mercado Pago) ou CPF/CNPJ (Asaas). O CPF não é gravado no pedido.
+export function validarPedido(dados, catalogo = CATALOGO_PADRAO, { pixOnline = false, pixExige = 'email' } = {}) {
   const erros = [];
   if (!dados || typeof dados !== 'object') return { erros: ['Pedido inválido.'] };
   const campo = (k) => proprio(dados, k);
@@ -62,7 +81,11 @@ export function validarPedido(dados, catalogo = CATALOGO_PADRAO, { pixOnline = f
   if (!Object.hasOwn(PAGAMENTOS, pagamento ?? '')) erros.push('Escolha a forma de pagamento.');
 
   let email = '';
-  if (pixOnline && pagamento === 'pix') {
+  let cpf = '';
+  if (pixOnline && pagamento === 'pix' && pixExige === 'cpf') {
+    cpf = String(campo('cpf') ?? '').replace(/\D/g, '');
+    if (!documentoValido(cpf)) erros.push('Informe um CPF válido para gerar o Pix.');
+  } else if (pixOnline && pagamento === 'pix') {
     email = texto(campo('email')).toLowerCase();
     if (email.length > 120 || !EMAIL.test(email)) erros.push('Informe um e-mail válido para receber o Pix.');
   }
@@ -105,6 +128,7 @@ export function validarPedido(dados, catalogo = CATALOGO_PADRAO, { pixOnline = f
       ...(email ? { email } : {}),
       total: centavos(produto.preco * quantidade + entrega),
     },
+    ...(cpf ? { pagador: { cpf } } : {}),
   };
 }
 

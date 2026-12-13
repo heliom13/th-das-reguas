@@ -1,6 +1,7 @@
 import { criarApp } from './app.js';
 import { criarAgenda } from './agenda.js';
 import { criarBancoMemoria, criarBancoPostgres } from './banco.js';
+import { criarAsaas } from './asaas.js';
 import { criarMercadoPago } from './mercadopago.js';
 import { criarSessoes } from './sessao.js';
 import { criarWhatsApp } from './whatsapp.js';
@@ -47,20 +48,31 @@ const agenda = criarAgenda({ banco, whatsapp, log, aoMudar: () => app?.avisar('w
 const sessoes = criarSessoes({ senha: process.env.PAINEL_SENHA, segredo: process.env.SEGREDO_SESSAO || undefined });
 
 const enderecoPublico = (process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
-const pagamentos = criarMercadoPago({
-  token: process.env.MP_ACCESS_TOKEN,
-  segredoWebhook: process.env.MP_WEBHOOK_SECRET,
-  urlNotificacao: enderecoPublico.startsWith('https://') ? `${enderecoPublico}/webhooks/mercadopago` : undefined,
-});
+// Pix pelo site: Asaas quando ASAAS_API_KEY existir; o Mercado Pago fica como reserva.
+// ASAAS_AMBIENTE=sandbox usa a conta de testes do Asaas.
+const pagamentos = process.env.ASAAS_API_KEY
+  ? criarAsaas({
+      token: process.env.ASAAS_API_KEY,
+      tokenWebhook: process.env.ASAAS_WEBHOOK_TOKEN,
+      ambiente: process.env.ASAAS_AMBIENTE === 'sandbox' ? 'sandbox' : 'producao',
+    })
+  : criarMercadoPago({
+      token: process.env.MP_ACCESS_TOKEN,
+      segredoWebhook: process.env.MP_WEBHOOK_SECRET,
+      urlNotificacao: enderecoPublico.startsWith('https://') ? `${enderecoPublico}/webhooks/mercadopago` : undefined,
+    });
 
 app = criarApp({ banco, whatsapp, agenda, sessoes, pagamentos, producao, log });
 app.servidor.listen(porta, () => {
   log.info(`TH das Réguas no ar na porta ${porta} (banco: ${banco.tipo}).`);
   if (!sessoes.habilitado) log.warn('PAINEL_SENHA não configurada: o painel fica bloqueado.');
-  log.info(pagamentos.habilitado ? 'Pix pelo site: Mercado Pago ligado.' : 'Pix pelo site desligado (sem MP_ACCESS_TOKEN).');
+  log.info(pagamentos.habilitado ? `Pix pelo site: ${pagamentos.nome} ligado.` : 'Pix pelo site desligado (sem ASAAS_API_KEY).');
+  if (pagamentos.habilitado && pagamentos.tokenValido && !pagamentos.webhookAssinado) {
+    log.warn('ASAAS_WEBHOOK_TOKEN não configurado: os avisos do Asaas serão recusados.');
+  }
 });
 
-// Confere a cada 5 min os Pix ainda em aberto, caso algum aviso do Mercado Pago se perca.
+// Confere a cada 5 min os Pix ainda em aberto, caso algum aviso se perca (e apaga os vencidos).
 if (pagamentos.habilitado) {
   setInterval(() => app.conferirPixPendentes().catch((e) => log.error('Conferência de Pix:', e.message)), 5 * 60_000);
 }

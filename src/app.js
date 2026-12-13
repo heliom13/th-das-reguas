@@ -149,6 +149,17 @@ export function criarApp({
     for (const pedido of await banco.listarPixAguardando(desde)) {
       if (!pedido.pix.mpId) continue;
       try {
+        // No Asaas a cobrança não vence sozinha em 60 min: apaga quando a tela do cliente venceu.
+        const vencido = agora().getTime() > (Date.parse(pedido.pix.expiraEm ?? '') || Infinity) + 2 * 60_000;
+        if (vencido && pagamentos.cancelar) {
+          const atual = await pagamentos.consultar(pedido.pix.mpId);
+          if (atual.situacao === 'aguardando') {
+            await pagamentos.cancelar(pedido.pix.mpId); // falha se o Pix acabou de cair: fica para a próxima volta
+            await aplicarPagamento(pedido, { ...atual, situacao: 'expirado', status: 'DELETED' });
+            conferidos++;
+            continue;
+          }
+        }
         await aplicarPagamento(pedido, await pagamentos.consultar(pedido.pix.mpId));
         conferidos++;
       } catch (e) {
@@ -201,6 +212,7 @@ export function criarApp({
         taxaEntrega,
         maxQuantidade: MAX_QUANTIDADE,
         pixOnline,
+        pixCampo: pixOnline ? pagamentos.exige : null,
       });
     },
 
@@ -208,12 +220,12 @@ export function criarApp({
       if (!limitePedidos(ipDe(req))) throw new ErroHttp(429, 'Muitos pedidos seguidos. Tente de novo em alguns minutos.');
       const corpo = await lerCorpo(req);
       if (corpo.site) return json(res, 201, { ok: true, numero: 0, total: 0 }); // campo-isca preenchido por robôs
-      const { pedido, erros } = validarPedido(corpo, await lerCatalogo(banco), { pixOnline });
+      const { pedido, pagador, erros } = validarPedido(corpo, await lerCatalogo(banco), { pixOnline, pixExige: pagamentos?.exige });
       if (erros) return json(res, 400, { erro: erros.join(' '), erros });
       const momento = agora();
 
       // Pix pelo site: a cobrança é criada antes de gravar o pedido, para não sobrar
-      // pedido sem Pix. A referência liga o pagamento do Mercado Pago a este pedido.
+      // pedido sem Pix. A referência liga o pagamento (Asaas ou Mercado Pago) a este pedido.
       if (pixOnline && pedido.pagamento === 'pix') {
         const referencia = randomUUID();
         let cobranca;
@@ -224,6 +236,8 @@ export function criarApp({
             descricao: `TH das Réguas - ${pedido.quantidade}x ${pedido.produtoNome}`,
             email: pedido.email,
             nome: pedido.nome,
+            cpf: pagador?.cpf,
+            telefone: pedido.telefone,
           });
         } catch (e) {
           log.error?.('Criar Pix:', e.message);
@@ -289,6 +303,26 @@ export function criarApp({
       const pagamento = await pagamentos.consultar(id);
       const pedido = await banco.buscarPorReferencia(pagamento.referencia);
       if (pedido?.pix) await aplicarPagamento(pedido, pagamento);
+      json(res, 200, { ok: true });
+    },
+
+    // Aviso do Asaas. O token do cabeçalho (ASAAS_WEBHOOK_TOKEN) é conferido e o pagamento
+    // sempre relido na API. Responde 200 mesmo sem pedido: o Asaas pausa a fila de avisos
+    // de quem responde erro seguidamente.
+    'POST /webhooks/asaas': async (req, res) => {
+      if (!pixOnline || !pagamentos.tokenValido) throw new ErroHttp(404, 'Não encontrado.');
+      if (!limiteWebhook(ipDe(req))) throw new ErroHttp(429, 'Muitos avisos seguidos.');
+      if (!pagamentos.tokenValido(req.headers['asaas-access-token'])) throw new ErroHttp(401, 'Token inválido.');
+      const corpo = await lerCorpo(req).catch(() => ({}));
+      const id = corpo.payment?.id;
+      if (!String(corpo.event ?? '').startsWith('PAYMENT_') || !id) return json(res, 200, { ok: true, ignorado: true });
+      try {
+        const pagamento = await pagamentos.consultar(id);
+        const pedido = await banco.buscarPorReferencia(pagamento.referencia);
+        if (pedido?.pix) await aplicarPagamento(pedido, pagamento);
+      } catch (e) {
+        log.error?.('Aviso do Asaas:', e.message);
+      }
       json(res, 200, { ok: true });
     },
 
