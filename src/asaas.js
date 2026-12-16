@@ -11,6 +11,8 @@ const API = {
 // O QR do Asaas vale até o fim do vencimento; a tela do cliente mostra 60 min e,
 // passado esse prazo sem pagamento, a cobrança é apagada no Asaas (não paga mais).
 const VALIDADE_MINUTOS = 60;
+// Código de cobrança do Asaas: pay_ + letras, números e sublinhado (ex.: pay_0_wie03mljgn1xra).
+const ID_PAGAMENTO = /^pay_[A-Za-z0-9_]{1,40}$/;
 
 export function situacaoDoPagamento(status, apagado = false) {
   if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(status)) return 'pago';
@@ -94,13 +96,13 @@ export function criarAsaas({ token, tokenWebhook, ambiente = 'producao', fetchIm
     },
 
     async consultar(id) {
-      if (!/^pay_[A-Za-z0-9]{1,40}$/.test(String(id))) throw new Error('Pagamento inválido.');
+      if (!ID_PAGAMENTO.test(String(id))) throw new Error('Pagamento inválido.');
       return resumir(await chamar(`/payments/${id}`));
     },
 
     // Pix vencido na tela: apaga a cobrança para ninguém pagar depois.
     async cancelar(id) {
-      if (!/^pay_[A-Za-z0-9]{1,40}$/.test(String(id))) throw new Error('Pagamento inválido.');
+      if (!ID_PAGAMENTO.test(String(id))) throw new Error('Pagamento inválido.');
       await chamar(`/payments/${id}`, { metodo: 'DELETE' });
     },
 

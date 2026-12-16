@@ -30,7 +30,8 @@ function asaasFalso() {
     if (method === 'POST' && caminho === '/payments') {
       const b = JSON.parse(body);
       if (!clientes.has(b.customer)) return responder(400, { errors: [{ description: 'Cliente inexistente' }] });
-      const p = { id: `pay_${n++}`, status: 'PENDING', deleted: false, ...b };
+      // Mesmo formato dos códigos reais do Asaas (ex.: pay_0_wie03mljgn1xra), com sublinhado.
+      const p = { id: `pay_0_wie03mljgn${n++}`, status: 'PENDING', deleted: false, ...b };
       pagamentos.set(p.id, p);
       return responder(200, p);
     }
