@@ -85,8 +85,16 @@ export function criarAsaas({ token, tokenWebhook, ambiente = 'producao', fetchIm
           externalReference: referencia,
         },
       });
-      const qr = await chamar(`/payments/${p.id}/pixQrCode`);
-      if (!qr.payload) throw new Error('Asaas não devolveu o código do Pix.');
+      // Sem QR não há pedido: apaga a cobrança para não sobrar Pix órfão no Asaas
+      // (aconteceu com a conta ainda sem chave Pix cadastrada).
+      let qr;
+      try {
+        qr = await chamar(`/payments/${p.id}/pixQrCode`);
+        if (!qr.payload) throw new Error('Asaas não devolveu o código do Pix.');
+      } catch (erro) {
+        await chamar(`/payments/${p.id}`, { metodo: 'DELETE' }).catch(() => {});
+        throw erro;
+      }
       return {
         ...resumir(p),
         copiaCola: qr.payload,

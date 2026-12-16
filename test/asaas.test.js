@@ -12,6 +12,7 @@ function asaasFalso() {
   const pagamentos = new Map();
   const chamadas = [];
   let n = 1;
+  const estado = { semChavePix: false };
   async function fetchImpl(url, { method, headers, body }) {
     const u = new URL(url);
     const caminho = u.pathname.replace(/^\/v3/, '');
@@ -36,6 +37,9 @@ function asaasFalso() {
       return responder(200, p);
     }
     let m = caminho.match(/^\/payments\/(pay_\w+)\/pixQrCode$/);
+    if (method === 'GET' && m && estado.semChavePix) {
+      return responder(400, { errors: [{ description: 'Você não possui uma chave Pix cadastrada para recebimentos de cobranças via Pix.' }] });
+    }
     if (method === 'GET' && m) return responder(200, { encodedImage: 'iVBORw0KGgo=', payload: `00020126PIX${m[1]}`, expirationDate: '2027-12-31 23:59:59' });
     m = caminho.match(/^\/payments\/(pay_\w+)$/);
     if (m && method === 'GET') return pagamentos.has(m[1]) ? responder(200, pagamentos.get(m[1])) : responder(404, { errors: [{ description: 'não encontrado' }] });
@@ -47,7 +51,7 @@ function asaasFalso() {
     }
     return responder(404, { errors: [{ description: 'rota desconhecida' }] });
   }
-  return { fetchImpl, chamadas, clientes, pagamentos, mudar: (id, m) => Object.assign(pagamentos.get(id), m) };
+  return { fetchImpl, chamadas, clientes, pagamentos, estado, mudar: (id, m) => Object.assign(pagamentos.get(id), m) };
 }
 
 const TOKEN = 'token-do-aviso-asaas';
@@ -134,6 +138,20 @@ test('pedido Pix: cria cliente e cobrança, devolve o QR e não grava o CPF', as
   // Segundo pedido do mesmo CPF reaproveita o cliente.
   await post('/api/pedidos', pedidoPix());
   assert.equal(as.clientes.size, 1);
+});
+
+test('conta sem chave Pix: a cobrança criada é apagada e nenhum pedido fica gravado', async () => {
+  const antes = (await banco.listarPedidos('2026-12-12')).length;
+  as.estado.semChavePix = true;
+  try {
+    const r = await post('/api/pedidos', pedidoPix());
+    assert.equal(r.status, 502);
+  } finally {
+    as.estado.semChavePix = false;
+  }
+  const cobranca = [...as.pagamentos.values()].at(-1);
+  assert.equal(cobranca.deleted, true, 'a cobrança sem QR não pode sobrar no Asaas');
+  assert.equal((await banco.listarPedidos('2026-12-12')).length, antes);
 });
 
 test('aviso do Asaas: token errado é recusado e nada muda', async () => {
