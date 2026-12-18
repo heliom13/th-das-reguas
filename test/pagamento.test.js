@@ -120,12 +120,12 @@ test('pedido com Pix gera a cobrança certa e devolve o QR Code; só avisa o gru
   const r = await post('/api/pedidos', pedidoPix());
   assert.equal(r.status, 201);
   const resp = await r.json();
-  assert.equal(resp.total, 290); // 2 x 135 + entrega 20
+  assert.equal(resp.total, 360); // 2 x 170 + entrega 20
   assert.match(resp.pix.copiaCola, /^00020126PIX/);
   assert.equal(resp.pix.qrBase64, 'iVBORw0KGgo=');
 
   const criacao = mp.chamadas.find((c) => c.method === 'POST' && c.body?.external_reference === resp.pix.referencia);
-  assert.equal(criacao.body.transaction_amount, 290);
+  assert.equal(criacao.body.transaction_amount, 360);
   assert.equal(criacao.body.payment_method_id, 'pix');
   assert.equal(criacao.body.payer.email, 'ana@email.com');
   assert.equal(criacao.body.notification_url, 'https://loja.test/webhooks/mercadopago');

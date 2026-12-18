@@ -18,16 +18,16 @@ test('pedido válido calcula o total no servidor', () => {
   assert.equal(erros, undefined);
   assert.equal(pedido.nome, 'João Silva');
   assert.equal(pedido.telefone, '98991158516');
-  assert.equal(pedido.total, 270);
+  assert.equal(pedido.total, 340);
   assert.equal(pedido.taxaEntrega, 0);
 });
 
 test('entrega soma a taxa do catálogo e exige endereço', () => {
   assert.match(validarPedido({ ...base, retirada: 'entrega' }).erros.join(), /endereço/);
   const { pedido } = validarPedido({ ...base, retirada: 'entrega', endereco: 'Rua A, 10, Centro' });
-  assert.equal(pedido.total, 270 + CATALOGO_PADRAO.taxaEntrega);
+  assert.equal(pedido.total, 340 + CATALOGO_PADRAO.taxaEntrega);
   const outra = { ...CATALOGO_PADRAO, taxaEntrega: 7.5 };
-  assert.equal(validarPedido({ ...base, retirada: 'entrega', endereco: 'Rua A, 10' }, outra).pedido.total, 277.5);
+  assert.equal(validarPedido({ ...base, retirada: 'entrega', endereco: 'Rua A, 10' }, outra).pedido.total, 347.5);
 });
 
 test('recusa campos inválidos', () => {
@@ -116,7 +116,7 @@ test('resumo conta clientes, peças, pagamento e retirada sem cancelados', () =>
   assert.equal(r.porPagamento.pix.pedidos, 2);
   assert.equal(r.porPagamento.cartao.pedidos, 0);
   assert.deepEqual(r.porRetirada, { loja: 2, entrega: 1 });
-  assert.equal(r.valor, 270 + 155 + 135);
+  assert.equal(r.valor, 340 + 190 + 170);
 
   const txt = textoDoRelatorio(pedidos, '2026-11-12');
   assert.match(txt, /12\/11\/2026/);
@@ -147,5 +147,5 @@ test('planilha CSV abre no Excel e neutraliza fórmulas', () => {
   assert.ok(csv.startsWith('﻿"Dia";"Pedido"'));
   const linha = csv.trim().split('\r\n')[1];
   assert.match(linha, /^"12\/11\/2026";"1";"10:05";"'=HYPERLINK\(""http:\/\/x""\)"/);
-  assert.match(linha, /"135,00";"0,00";"135,00";"Dinheiro";"50,00";"Retirada na loja";"";"Novo"$/);
+  assert.match(linha, /"170,00";"0,00";"170,00";"Dinheiro";"50,00";"Retirada na loja";"";"Novo"$/);
 });

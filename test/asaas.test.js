@@ -126,7 +126,7 @@ test('pedido Pix: cria cliente e cobrança, devolve o QR e não grava o CPF', as
   assert.equal(d.pix.qrBase64, 'iVBORw0KGgo=');
   const cobranca = [...as.pagamentos.values()].at(-1);
   assert.equal(cobranca.billingType, 'PIX');
-  assert.equal(cobranca.value, 135);
+  assert.equal(cobranca.value, 170);
   assert.equal(cobranca.dueDate, '2026-12-12');
   assert.equal(cobranca.externalReference, d.pix.referencia);
   const cliente = as.clientes.get(cobranca.customer);

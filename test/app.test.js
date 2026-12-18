@@ -75,13 +75,13 @@ test('catálogo público mostra só produtos ativos', async () => {
 test('cliente faz pedido e recebe número e total calculado no servidor', async () => {
   const r = await chamar('/api/pedidos', { corpo: pedido({ quantidade: 2, total: 1 }), ip: '1.1.1.1' });
   assert.equal(r.status, 201);
-  assert.deepEqual(await r.json(), { ok: true, numero: 1, total: 270 });
+  assert.deepEqual(await r.json(), { ok: true, numero: 1, total: 340 });
 
   const r2 = await chamar('/api/pedidos', {
     corpo: pedido({ nome: 'Bruno', telefone: '98993334444', pagamento: 'dinheiro', troco: '200', retirada: 'entrega', endereco: 'Rua das Flores, 20' }),
     ip: '1.1.1.2',
   });
-  assert.deepEqual(await r2.json(), { ok: true, numero: 2, total: 155 });
+  assert.deepEqual(await r2.json(), { ok: true, numero: 2, total: 190 });
 });
 
 test('pedido inválido, sem JSON ou grande demais é recusado', async () => {
@@ -195,7 +195,7 @@ test('dono edita produtos e preço; o site e os pedidos novos seguem o catálogo
 
   const d = await dados('/api/painel/pedidos');
   assert.equal(d.resumo.porProduto['Touca tamanho M'], 2);
-  assert.equal(d.pedidos.find((p) => p.nome === 'Ana Lima' && p.quantidade === 2).total, 270, 'pedido antigo mantém o preço da época');
+  assert.equal(d.pedidos.find((p) => p.nome === 'Ana Lima' && p.quantidade === 2).total, 340, 'pedido antigo mantém o preço da época');
 });
 
 test('relatório por período e planilha', async () => {
