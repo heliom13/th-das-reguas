@@ -13,7 +13,7 @@
 <meta property="og:image" content="https://th-das-reguas-9eyy.onrender.com/img/touca-detalhe.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://th-das-reguas-9eyy.onrender.com/">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BarberShop", "name": "Barbearia TH das Réguas", "url": "https://th-das-reguas-9eyy.onrender.com/", "image": "https://th-das-reguas-9eyy.onrender.com/img/touca-detalhe.jpg", "logo": "https://th-das-reguas-9eyy.onrender.com/icone-512.png", "telephone": "+55 98 9115-8516", "taxID": "49.067.557/0001-39", "priceRange": "R$ 30 - R$ 1.200", "address": {"@type": "PostalAddress", "streetAddress": "R. Netuno, 14, Recanto dos Vinhais", "addressLocality": "São Luís", "addressRegion": "MA", "addressCountry": "BR"}, "openingHoursSpecification": [{"@type": "OpeningHoursSpecification", "dayOfWeek": ["Thursday", "Friday", "Saturday"], "opens": "09:00", "closes": "12:00"}, {"@type": "OpeningHoursSpecification", "dayOfWeek": ["Thursday", "Friday", "Saturday"], "opens": "14:30", "closes": "18:00"}], "sameAs": ["https://instagram.com/thdasreguas"]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BarberShop", "name": "Barbearia TH das Réguas", "url": "https://th-das-reguas-9eyy.onrender.com/", "image": "https://th-das-reguas-9eyy.onrender.com/img/touca-detalhe.jpg", "logo": "https://th-das-reguas-9eyy.onrender.com/icone-512.png", "telephone": "+55 98 9115-8516", "taxID": "49.067.557/0001-39", "priceRange": "R$ 30 - R$ 1.200", "address": {"@type": "PostalAddress", "streetAddress": "R. Netuno, 14, Recanto dos Vinhais", "addressLocality": "São Luís", "addressRegion": "MA", "addressCountry": "BR"}, "openingHoursSpecification": [{"@type": "OpeningHoursSpecification", "dayOfWeek": ["Thursday", "Friday", "Saturday"], "opens": "09:00", "closes": "12:00"}, {"@type": "OpeningHoursSpecification", "dayOfWeek": ["Thursday", "Friday", "Saturday"], "opens": "15:00", "closes": "18:00"}, {"@type": "OpeningHoursSpecification", "dayOfWeek": ["Sunday"], "opens": "09:00", "closes": "15:00"}], "sameAs": ["https://instagram.com/thdasreguas"]}</script>
 <title>TH das Réguas</title>
 <link rel="icon" href="/icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icone-180.png">
@@ -500,8 +500,9 @@ footer ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
         <h3>Horário</h3>
         <ul class="hours">
           <li><span>Qui a sáb</span><span class="mono">09h às 12h</span></li>
-          <li><span></span><span class="mono">14h30 às 18h</span></li>
-          <li><span>Dom a qua</span><span>Fechado</span></li>
+          <li><span></span><span class="mono">15h às 18h</span></li>
+          <li><span>Domingo</span><span class="mono">09h às 15h</span></li>
+          <li><span>Seg a qua</span><span>Fechado</span></li>
         </ul>
       </div>
       <div>
@@ -543,14 +544,16 @@ document.getElementById("menu").innerHTML = services.map(s =>
 
 const state = {serv:0, day:0, time:null};
 const DOW = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
-// Atendimento só de quinta a sábado, das 9h às 12h e das 14h30 às 18h (próximas duas semanas)
-const DIAS_DE_ATENDIMENTO = [4,5,6];
+// Atendimento de quinta a sábado, das 9h às 12h e das 15h às 18h, e domingo das 9h às 15h (próximas duas semanas)
+const DIAS_DE_ATENDIMENTO = [0,4,5,6];
 const days = [];
-for (let i=0, d=new Date(); days.length<6; i++){
+for (let i=0, d=new Date(); days.length<8; i++){
   const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()+i);
   if (DIAS_DE_ATENDIMENTO.includes(x.getDay())) days.push(x);
 }
-const times = ["09:00","10:00","11:00","14:30","15:30","16:30","17:30"];
+const HORARIOS_QUI_SAB = ["09:00","10:00","11:00","15:00","16:00","17:00"];
+const HORARIOS_DOMINGO = ["09:00","10:00","11:00","12:00","13:00","14:00"];
+const horariosDoDia = d => d.getDay()===0 ? HORARIOS_DOMINGO : HORARIOS_QUI_SAB;
 const busy = new Set();
 
 function chip(label, sub, pressed, onClick, disabled){
@@ -562,7 +565,7 @@ function renderBooking(){
   const sv=document.getElementById("b-serv"), dy=document.getElementById("b-day"), tm=document.getElementById("b-time");
   sv.replaceChildren(...services.map((s,i)=>chip(s.n, brl(s.p), state.serv===i, ()=>{state.serv=i;renderBooking()})));
   dy.replaceChildren(...days.map((d,i)=>chip(DOW[d.getDay()], d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"}), state.day===i, ()=>{state.day=i; state.time=null; renderBooking()})));
-  tm.replaceChildren(...times.map(t=>chip(t,"",state.time===t,()=>{state.time=t;renderBooking()}, busy.has(state.day+"-"+t))));
+  tm.replaceChildren(...horariosDoDia(days[state.day]).map(t=>chip(t,"",state.time===t,()=>{state.time=t;renderBooking()}, busy.has(state.day+"-"+t))));
   const s=services[state.serv], d=days[state.day];
   const dayTxt = DOW[d.getDay()]+", "+d.toLocaleDateString("pt-BR",{day:"2-digit",month:"long"});
   document.getElementById("s-serv").textContent=s.n;
