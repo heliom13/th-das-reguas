@@ -7,6 +7,11 @@ import { criarBancoMemoria } from '../src/banco.js';
 import { criarWhatsApp } from '../src/whatsapp.js';
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+// Espera uma condição em vez de um tempo fixo: com todos os testes rodando juntos, o QR demora mais.
+async function ate(condicao, limiteMs = 3000) {
+  const fim = Date.now() + limiteMs;
+  while (!condicao() && Date.now() < fim) await esperar(10);
+}
 const fechar = (codigo) => ({ connection: 'close', lastDisconnect: { error: { output: { statusCode: codigo } } } });
 
 function montar({ participantes = 2 } = {}) {
@@ -69,7 +74,7 @@ test('ler o QR conecta de verdade: o reinício pedido pelo WhatsApp não é trat
   await t.wa.conectar();
   assert.equal(t.wa.status().estado, 'conectando');
   t.sockets[0].ev.emit('connection.update', { qr: 'ref,chave,identidade,adv' });
-  await esperar(50);
+  await ate(() => t.wa.status().estado === 'aguardando-qr');
   assert.equal(t.wa.status().estado, 'aguardando-qr');
   assert.match(t.wa.status().qr, /^data:image\/png;base64,/);
 
